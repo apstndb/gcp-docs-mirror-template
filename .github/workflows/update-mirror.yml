@@ -5,21 +5,48 @@ on:
     # Runs at 18:00 UTC every day (03:00 JST)
     - cron: '0 18 * * *'
   workflow_dispatch: # Allows manual triggering from the Actions tab
+  pull_request:
 
 permissions:
-  contents: write # Required to push changes back to the repository
-  id-token: write # Required for Google Cloud Workload Identity Federation
+  contents: read
+
+env:
+  TOOL_VERSION: v0.4.1
+  TOOL_SHA256: 4e57318fdefbbb85ca9f9539bd2e7cb0472664514c6a99c98f082f62b5f0f6ff
 
 concurrency:
   group: update-mirror-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  verify-tool:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - &download-tool
+        name: Download and verify mirror tool
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=gcp-docs-mirror-tools-linux-amd64.tar.gz
+          gh release download "$TOOL_VERSION" \
+            --repo apstndb/gcp-docs-mirror-tools \
+            --pattern "$archive" --pattern SHA256SUMS.txt
+          grep -Fx "$TOOL_SHA256  $archive" SHA256SUMS.txt | sha256sum -c -
+          tar -xzf "$archive" gcp-docs-mirror-tools
+          chmod +x gcp-docs-mirror-tools
+          rm "$archive" SHA256SUMS.txt
+      - name: Check the extracted binary
+        run: ./gcp-docs-mirror-tools -help
+
   update-mirror:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      TOOL_VERSION: v0.3.1
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -27,20 +54,7 @@ jobs:
       - name: Get current date
         run: echo "TODAY=$(date -u +'%Y-%m-%d')" >> "$GITHUB_ENV"
 
-      - name: Download Mirror Tool Binary
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "Downloading ${{ env.TOOL_VERSION }} for linux-amd64..."
-          gh release download "${{ env.TOOL_VERSION }}" \
-            --repo apstndb/gcp-docs-mirror-tools \
-            --pattern "gcp-docs-mirror-tools-linux-amd64.tar.gz" \
-            --pattern "SHA256SUMS.txt"
-          grep '  gcp-docs-mirror-tools-linux-amd64.tar.gz$' SHA256SUMS.txt | sha256sum --check --strict
-          
-          tar -xzf gcp-docs-mirror-tools-linux-amd64.tar.gz
-          chmod +x gcp-docs-mirror-tools
-          rm gcp-docs-mirror-tools-linux-amd64.tar.gz SHA256SUMS.txt
+      - *download-tool
 
       - name: Authenticate to Google Cloud
         env:
