@@ -40,7 +40,7 @@ mkdir -p "$docs" "$logs"
 echo new > "$docs/new.md"
 echo 'file_count: 1' > "$metadata"
 ''' + ('echo "404 https://example.test/new"' if fail else 'echo ""') + ' > "$logs/failed.txt"\n')
-            result = subprocess.run(["bash", "mirror.sh", "v0.3.1"], cwd=root, capture_output=True, text=True)
+            result = subprocess.run(["bash", "mirror.sh", "v0.4.1"], cwd=root, capture_output=True, text=True)
             if fail:
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual((root / "docs/old.md").read_text(), "old")
